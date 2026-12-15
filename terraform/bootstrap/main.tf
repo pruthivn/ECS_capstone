@@ -233,9 +233,9 @@ resource "aws_iam_role" "github_deploy" {
 
 data "aws_iam_policy_document" "github_deploy" {
   statement {
-    sid     = "TerraformStateBucket"
-    effect  = "Allow"
-    actions = ["s3:ListBucket", "s3:GetBucketVersioning"]
+    sid       = "TerraformStateBucket"
+    effect    = "Allow"
+    actions   = ["s3:ListBucket", "s3:GetBucketVersioning"]
     resources = [aws_s3_bucket.tfstate.arn]
   }
 
