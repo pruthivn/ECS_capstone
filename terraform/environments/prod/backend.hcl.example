@@ -1,0 +1,5 @@
+bucket       = "YOUR_TFSTATE_BUCKET_NAME"
+key          = "ecs-capstone/terraform.tfstate"
+region       = "ap-south-2"
+encrypt      = true
+use_lockfile = true

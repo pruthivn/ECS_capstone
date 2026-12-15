@@ -1,0 +1,16 @@
+{
+  "name": "appointment-service",
+  "version": "1.0.0",
+  "description": "Appointment microservice for the Amazon ECS capstone",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}

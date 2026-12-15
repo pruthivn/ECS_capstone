@@ -1,0 +1,189 @@
+name: Build, Scan, Push ECR & Deploy to ECS (Prod)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'services/**'
+      - 'ecs/**'
+      - 'sonar-project.properties'
+      - '.github/workflows/ecs-deploy.yml'
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-2' }}
+  ECS_CLUSTER: ecs-capstone-prod-cluster
+
+jobs:
+  test:
+    name: Unit Tests (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - patient-service
+          - appointment-service
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: services/${{ matrix.service }}/package-lock.json
+
+      - name: Install & Test
+        working-directory: services/${{ matrix.service }}
+        run: |
+          npm ci
+          npm test
+
+  sonarqube:
+    name: SonarQube Code Scan
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check SonarQube configuration
+        id: check-sonar
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -n "$SONAR_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::SONAR_TOKEN secret is not set; skipping SonarQube Cloud scan. Add SONAR_TOKEN in GitHub Secrets."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run SonarQube Scan
+        if: steps.check-sonar.outputs.enabled == 'true'
+        uses: SonarSource/sonarqube-scan-action@v8
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: ${{ vars.SONAR_ORGANIZATION != '' && format('-Dsonar.organization={0}', vars.SONAR_ORGANIZATION) || '' }}
+
+  build-and-push:
+    name: Build, Trivy Scan & Push ECR (${{ matrix.service }})
+    needs: [test, sonarqube]
+    runs-on: ubuntu-latest
+    environment: production
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - patient-service
+          - appointment-service
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build local Docker image for Trivy scan
+        uses: docker/build-push-action@v6
+        with:
+          context: ./services/${{ matrix.service }}
+          load: true
+          tags: ${{ matrix.service }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Scan Docker image with Trivy
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: "${{ matrix.service }}:${{ github.sha }}"
+          scan-type: "image"
+          format: "table"
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: "CRITICAL,HIGH"
+
+      - name: Configure AWS Credentials (OIDC Deploy Role)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Push Immutable Image to ECR
+        uses: docker/build-push-action@v6
+        with:
+          context: ./services/${{ matrix.service }}
+          push: true
+          cache-from: type=gha
+          tags: ${{ steps.login-ecr.outputs.registry }}/ecs-capstone-prod/${{ matrix.service }}:${{ github.sha }}
+
+  deploy-to-ecs:
+    name: Deploy to ECS (${{ matrix.service }})
+    needs: [build-and-push]
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: ecs-prod-deploy-${{ matrix.service }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - patient-service
+          - appointment-service
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials (OIDC Deploy Role)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Render Account & Region Placeholders in Task Definition
+        id: prepare-taskdef
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          IMAGE_URI="${{ steps.login-ecr.outputs.registry }}/ecs-capstone-prod/${{ matrix.service }}:${{ github.sha }}"
+          sed -e "s|__ACCOUNT_ID__|${ACCOUNT_ID}|g" \
+              -e "s|__AWS_REGION__|${{ env.AWS_REGION }}|g" \
+              "ecs/${{ matrix.service }}-task-def.json" > rendered-task-def.json
+          echo "image_uri=${IMAGE_URI}" >> "$GITHUB_OUTPUT"
+
+      - name: Fill Image in ECS Task Definition
+        id: task-def
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: rendered-task-def.json
+          container-name: ${{ matrix.service }}
+          image: ${{ steps.prepare-taskdef.outputs.image_uri }}
+
+      - name: Deploy Task Definition to Amazon ECS
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.task-def.outputs.task-definition }}
+          service: ecs-capstone-prod-${{ matrix.service }}
+          cluster: ${{ env.ECS_CLUSTER }}
+          wait-for-service-stability: true

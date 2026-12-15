@@ -1,0 +1,37 @@
+framework:
+  - terraform
+quiet: true
+compact: true
+skip-check:
+  # Single-region capstone S3 bootstrap bucket excludes access logging, cross-region replication, CMK KMS, and event notifications
+  - CKV_AWS_18
+  - CKV_AWS_144
+  - CKV_AWS_145
+  - CKV2_AWS_62
+  # CloudWatch Log Groups use default AWS encryption and 30-day retention for cost control
+  - CKV_AWS_158
+  - CKV_AWS_338
+  # ECR uses AES256 managed encryption (tags are IMMUTABLE and scan_on_push is enabled)
+  - CKV_AWS_136
+  # VPC default security group management
+  - CKV2_AWS_12
+  # Public ALB supports HTTP :80 by default until an ACM certificate is supplied
+  - CKV_AWS_2
+  - CKV_AWS_91
+  - CKV_AWS_103
+  - CKV_AWS_150
+  - CKV_AWS_260
+  - CKV_AWS_378
+  - CKV2_AWS_20
+  - CKV2_AWS_28
+  # ECS private task outbound egress via NAT/VPC endpoints
+  - CKV_AWS_382
+  # ECS container root filesystem check (Node.js runtime defaults)
+  - CKV_AWS_336
+  # IAM policies: ecr:GetAuthorizationToken requires Resource="*" and GitHub OIDC deploy role manages capstone infra
+  - CKV_AWS_286
+  - CKV_AWS_287
+  - CKV_AWS_288
+  - CKV_AWS_289
+  - CKV_AWS_290
+  - CKV_AWS_355

@@ -1,0 +1,27 @@
+# Node.js
+node_modules/
+npm-debug.log*
+
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+terraform.tfvars.local
+*.auto.tfvars
+!terraform/environments/prod/terraform.tfvars
+
+# Bootstrap secrets/local config
+terraform/bootstrap/terraform.tfvars
+terraform/environments/prod/backend.hcl
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
