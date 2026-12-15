@@ -79,6 +79,7 @@ module "networking" {
   project_name            = var.project_name
   environment             = var.environment
   vpc_cidr                = var.vpc_cidr
+  availability_zones      = var.availability_zones
   public_subnet_cidrs     = var.public_subnet_cidrs
   private_subnet_cidrs    = var.private_subnet_cidrs
   single_nat_gateway      = var.single_nat_gateway
@@ -123,8 +124,9 @@ module "ecs" {
 
   project_name          = var.project_name
   environment           = var.environment
+  vpc_id                = module.networking.vpc_id
   private_subnet_ids    = module.networking.private_subnet_ids
-  ecs_security_group_id = module.alb.ecs_security_group_id
+  alb_security_group_id = module.alb.alb_security_group_id
   execution_role_arn    = module.iam.execution_role_arn
   task_role_arns        = module.iam.task_role_arns
   ecr_repository_urls   = module.ecr.repository_urls

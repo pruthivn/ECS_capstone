@@ -39,45 +39,6 @@ resource "aws_vpc_security_group_ingress_rule" "alb_https" {
   cidr_ipv4         = each.value
 }
 
-resource "aws_security_group" "ecs_tasks" {
-  name        = "${local.name_prefix}-ecs-tasks-sg"
-  description = "Security group for ECS Fargate tasks (allows traffic only from ALB)"
-  vpc_id      = var.vpc_id
-
-  tags = {
-    Name = "${local.name_prefix}-ecs-tasks-sg"
-  }
-}
-
-resource "aws_vpc_security_group_egress_rule" "alb_to_ecs" {
-  for_each = var.services
-
-  security_group_id            = aws_security_group.alb.id
-  description                  = "Forward traffic to ${each.key} ECS tasks"
-  ip_protocol                  = "tcp"
-  from_port                    = each.value.port
-  to_port                      = each.value.port
-  referenced_security_group_id = aws_security_group.ecs_tasks.id
-}
-
-resource "aws_vpc_security_group_ingress_rule" "ecs_from_alb" {
-  for_each = var.services
-
-  security_group_id            = aws_security_group.ecs_tasks.id
-  description                  = "Allow traffic from ALB to ${each.key}"
-  ip_protocol                  = "tcp"
-  from_port                    = each.value.port
-  to_port                      = each.value.port
-  referenced_security_group_id = aws_security_group.alb.id
-}
-
-resource "aws_vpc_security_group_egress_rule" "ecs_outbound" {
-  security_group_id = aws_security_group.ecs_tasks.id
-  description       = "Allow outbound connectivity via NAT/VPC endpoints (ECR, CloudWatch)"
-  ip_protocol       = "-1"
-  cidr_ipv4         = "0.0.0.0/0"
-}
-
 # -----------------------------------------------------------------------------
 # Application Load Balancer & Target Groups
 # -----------------------------------------------------------------------------

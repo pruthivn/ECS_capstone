@@ -27,6 +27,12 @@ variable "vpc_cidr" {
   default     = "10.0.0.0/16"
 }
 
+variable "availability_zones" {
+  description = "Pinned availability zones for production subnets."
+  type        = list(string)
+  default     = ["ap-south-2a", "ap-south-2b"]
+}
+
 variable "public_subnet_cidrs" {
   description = "Public subnet CIDRs across two AZs."
   type        = list(string)

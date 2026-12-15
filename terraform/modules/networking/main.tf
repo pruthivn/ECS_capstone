@@ -2,12 +2,8 @@ data "aws_region" "current" {}
 
 data "aws_caller_identity" "current" {}
 
-data "aws_availability_zones" "available" {
-  state = "available"
-}
-
 locals {
-  azs         = slice(data.aws_availability_zones.available.names, 0, 2)
+  azs         = var.availability_zones
   name_prefix = "${var.project_name}-${var.environment}"
   nat_count   = var.single_nat_gateway ? 1 : length(local.azs)
 }

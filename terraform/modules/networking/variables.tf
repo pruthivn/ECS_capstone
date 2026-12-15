@@ -14,6 +14,17 @@ variable "vpc_cidr" {
   default     = "10.0.0.0/16"
 }
 
+variable "availability_zones" {
+  description = "Pinned list of two availability zones for public and private subnets."
+  type        = list(string)
+  default     = ["ap-south-2a", "ap-south-2b"]
+
+  validation {
+    condition     = length(var.availability_zones) == 2
+    error_message = "Exactly 2 availability zones are required."
+  }
+}
+
 variable "public_subnet_cidrs" {
   description = "CIDR blocks for the two public subnets across two AZs."
   type        = list(string)

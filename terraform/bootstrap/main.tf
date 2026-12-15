@@ -71,6 +71,8 @@ resource "aws_s3_bucket_lifecycle_configuration" "tfstate" {
     id     = "cleanup-noncurrent-and-incomplete"
     status = "Enabled"
 
+    filter {}
+
     abort_incomplete_multipart_upload {
       days_after_initiation = 7
     }
@@ -232,6 +234,10 @@ resource "aws_iam_role" "github_deploy" {
 }
 
 data "aws_iam_policy_document" "github_deploy" {
+  #checkov:skip=CKV_AWS_107:GitHub Actions CI/CD deploy role requires service APIs to provision capstone infrastructure
+  #checkov:skip=CKV_AWS_109:GitHub Actions CI/CD deploy role manages project IAM roles scoped by prefix and PassRole condition
+  #checkov:skip=CKV_AWS_111:GitHub Actions CI/CD deploy role requires write access across capstone AWS services
+  #checkov:skip=CKV_AWS_356:Terraform CI/CD deploy role creates dynamic VPC/ALB/ECS/ECR/CloudWatch resources across the account
   statement {
     sid       = "TerraformStateBucket"
     effect    = "Allow"

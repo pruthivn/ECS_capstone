@@ -8,13 +8,18 @@ variable "environment" {
   type        = string
 }
 
+variable "vpc_id" {
+  description = "VPC ID where the ECS tasks security group is created."
+  type        = string
+}
+
 variable "private_subnet_ids" {
   description = "Private subnet IDs for ECS tasks."
   type        = list(string)
 }
 
-variable "ecs_security_group_id" {
-  description = "Security group ID for ECS tasks."
+variable "alb_security_group_id" {
+  description = "Security group ID of the Application Load Balancer allowed to reach ECS tasks."
   type        = string
 }
 
