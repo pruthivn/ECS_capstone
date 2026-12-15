@@ -187,3 +187,4 @@ jobs:
           service: ecs-capstone-prod-${{ matrix.service }}
           cluster: ${{ env.ECS_CLUSTER }}
           wait-for-service-stability: true
+
