@@ -206,3 +206,15 @@ jobs:
           cluster: ${{ env.ECS_CLUSTER }}
           wait-for-service-stability: true
 
+      - name: Publish ECS Deployment Summary
+        run: |
+          ALB_DNS=$(aws elbv2 describe-load-balancers \
+            --names ecs-capstone-prod-alb \
+            --region "${{ env.AWS_REGION }}" \
+            --query "LoadBalancers[0].DNSName" \
+            --output text)
+          echo "### Deployed ${{ matrix.service }} to Amazon ECS" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Cluster:** \`${{ env.ECS_CLUSTER }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Image:** \`${{ steps.prepare-taskdef.outputs.image_uri }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **ALB Endpoint:** http://${ALB_DNS}" >> "$GITHUB_STEP_SUMMARY"
+
