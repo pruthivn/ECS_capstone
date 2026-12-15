@@ -130,6 +130,20 @@ data "aws_iam_openid_connect_provider" "existing_github" {
 
 locals {
   oidc_provider_arn = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : data.aws_iam_openid_connect_provider.existing_github[0].arn
+
+  plan_subjects = compact([
+    "repo:${var.github_repository}:pull_request",
+    "repo:${var.github_repository}:ref:refs/heads/main",
+    var.github_repository_with_ids != "" ? "repo:${var.github_repository_with_ids}:pull_request" : "",
+    var.github_repository_with_ids != "" ? "repo:${var.github_repository_with_ids}:ref:refs/heads/main" : ""
+  ])
+
+  deploy_subjects = compact([
+    "repo:${var.github_repository}:ref:refs/heads/main",
+    "repo:${var.github_repository}:environment:production",
+    var.github_repository_with_ids != "" ? "repo:${var.github_repository_with_ids}:ref:refs/heads/main" : "",
+    var.github_repository_with_ids != "" ? "repo:${var.github_repository_with_ids}:environment:production" : ""
+  ])
 }
 
 # 1. Read-only + State Lock role for Pull Request `terraform plan`
@@ -152,10 +166,7 @@ data "aws_iam_policy_document" "github_plan_assume" {
     condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
-      values = [
-        "repo:${var.github_repository}:pull_request",
-        "repo:${var.github_repository}:ref:refs/heads/main"
-      ]
+      values   = local.plan_subjects
     }
   }
 }
@@ -220,10 +231,7 @@ data "aws_iam_policy_document" "github_deploy_assume" {
     condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
-      values = [
-        "repo:${var.github_repository}:ref:refs/heads/main",
-        "repo:${var.github_repository}:environment:production"
-      ]
+      values   = local.deploy_subjects
     }
   }
 }

@@ -20,6 +20,12 @@ variable "github_repository" {
   }
 }
 
+variable "github_repository_with_ids" {
+  description = "Optional 'owner@owner_id/repo@repo_id' string when GitHub OIDC custom subject claims include numeric IDs."
+  type        = string
+  default     = ""
+}
+
 variable "create_oidc_provider" {
   description = "Set to false if the AWS account already has an IAM OIDC provider for token.actions.githubusercontent.com."
   type        = bool
