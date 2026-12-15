@@ -384,12 +384,10 @@ resource "aws_cloudwatch_dashboard" "main" {
           stacked = false
           stat    = "Average"
           period  = 60
-          metrics = flatten([
-            for k, tg in var.target_group_arn_suffixes : [
-              ["AWS/ApplicationELB", "HealthyHostCount", "TargetGroup", tg, "LoadBalancer", var.alb_arn_suffix, { label = "${k} Healthy" }],
-              ["AWS/ApplicationELB", "UnHealthyHostCount", "TargetGroup", tg, "LoadBalancer", var.alb_arn_suffix, { label = "${k} Unhealthy" }]
-            ]
-          ])
+          metrics = concat(
+            [for k, tg in var.target_group_arn_suffixes : ["AWS/ApplicationELB", "HealthyHostCount", "TargetGroup", tg, "LoadBalancer", var.alb_arn_suffix, { label = "${k} Healthy" }]],
+            [for k, tg in var.target_group_arn_suffixes : ["AWS/ApplicationELB", "UnHealthyHostCount", "TargetGroup", tg, "LoadBalancer", var.alb_arn_suffix, { label = "${k} Unhealthy" }]]
+          )
         }
       },
       {
