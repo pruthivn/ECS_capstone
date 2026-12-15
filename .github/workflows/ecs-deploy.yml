@@ -115,6 +115,15 @@ jobs:
           ignore-unfixed: true
           severity: "CRITICAL,HIGH"
 
+      - name: Verify AWS Deploy Role Configuration
+        env:
+          DEPLOY_ROLE: ${{ vars.AWS_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN || vars.AWS_ROLE_ARN || secrets.AWS_ROLE_ARN }}
+        run: |
+          if [ -z "$DEPLOY_ROLE" ]; then
+            echo "::error::No AWS deploy role ARN found. Add AWS_DEPLOY_ROLE_ARN (or AWS_ROLE_ARN) under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
       - name: Configure AWS Credentials (OIDC Deploy Role)
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -151,6 +160,15 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Verify AWS Deploy Role Configuration
+        env:
+          DEPLOY_ROLE: ${{ vars.AWS_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN || vars.AWS_ROLE_ARN || secrets.AWS_ROLE_ARN }}
+        run: |
+          if [ -z "$DEPLOY_ROLE" ]; then
+            echo "::error::No AWS deploy role ARN found. Add AWS_DEPLOY_ROLE_ARN (or AWS_ROLE_ARN) under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
 
       - name: Configure AWS Credentials (OIDC Deploy Role)
         uses: aws-actions/configure-aws-credentials@v4
