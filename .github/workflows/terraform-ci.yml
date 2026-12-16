@@ -25,6 +25,7 @@ on:
         options:
           - plan
           - apply
+          - destroy
 
 permissions:
   id-token: write
@@ -39,6 +40,7 @@ env:
 jobs:
   lint-and-validate:
     name: Format, Lint & Validate
+    if: github.event_name != 'workflow_dispatch' || inputs.action != 'destroy'
     runs-on: ubuntu-latest
 
     steps:
@@ -79,6 +81,7 @@ jobs:
 
   terraform-checkov:
     name: Checkov Terraform Scan
+    if: github.event_name != 'workflow_dispatch' || inputs.action != 'destroy'
     runs-on: ubuntu-latest
 
     steps:
@@ -241,3 +244,124 @@ jobs:
           echo '```json' >> "$GITHUB_STEP_SUMMARY"
           terraform output -json >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+  destroy:
+    name: Terraform Destroy (Prod)
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'destroy'
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: terraform-prod-apply
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify AWS Deploy Role Configuration
+        env:
+          DEPLOY_ROLE: ${{ vars.AWS_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN || vars.AWS_ROLE_ARN || secrets.AWS_ROLE_ARN }}
+        run: |
+          if [ -z "$DEPLOY_ROLE" ]; then
+            echo "::error::No AWS deploy role ARN found. Add AWS_DEPLOY_ROLE_ARN (or AWS_ROLE_ARN) under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - name: Configure AWS Credentials (OIDC Deploy Role)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN || secrets.AWS_DEPLOY_ROLE_ARN || vars.AWS_ROLE_ARN || secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Terraform Init (Remote S3 + Native Lockfile)
+        working-directory: ${{ env.TF_DIR }}
+        env:
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET || secrets.TF_STATE_BUCKET || 'ecs-capstone-prod-tfstate-116588157966-ap-south-2' }}
+        run: |
+          terraform init \
+            -backend-config="bucket=${TF_STATE_BUCKET}" \
+            -backend-config="key=ecs-capstone/terraform.tfstate" \
+            -backend-config="region=${{ env.AWS_REGION }}" \
+            -backend-config="use_lockfile=true" \
+            -backend-config="encrypt=true"
+
+      - name: Select Prod Workspace
+        working-directory: ${{ env.TF_DIR }}
+        run: terraform workspace select -or-create prod
+
+      - name: Empty ECR Repositories Before Destroy
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          set -euo pipefail
+          REPOS_JSON=$(terraform output -json ecr_repository_urls 2>/dev/null || echo '{}')
+          python3 - "$REPOS_JSON" <<'PY'
+          import json
+          import subprocess
+          import sys
+
+          raw = sys.argv[1] or "{}"
+          start = raw.find("{")
+          try:
+              urls, _ = json.JSONDecoder().raw_decode(raw, start) if start != -1 else ({}, 0)
+          except Exception:
+              urls = {}
+
+          repo_names = [u.split("/", 1)[1] for u in urls.values() if isinstance(u, str) and "/" in u]
+          for repo in repo_names:
+              print(f"Checking ECR repository: {repo}")
+              for attempt in range(3):
+                  digests = set()
+                  next_token = None
+                  repo_exists = True
+                  while True:
+                      cmd = ["aws", "ecr", "list-images", "--repository-name", repo, "--output", "json"]
+                      if next_token:
+                          cmd.extend(["--next-token", next_token])
+                      res = subprocess.run(cmd, capture_output=True, text=True)
+                      if res.returncode != 0:
+                          print(f"Skipping {repo}: {res.stderr.strip()}")
+                          repo_exists = False
+                          break
+                      data = json.loads(res.stdout or "{}")
+                      for item in data.get("imageIds", []):
+                          if "imageDigest" in item:
+                              digests.add(item["imageDigest"])
+                      next_token = data.get("nextToken")
+                      if not next_token:
+                          break
+                  if not repo_exists or not digests:
+                      print(f"ECR repository {repo} is clean.")
+                      break
+                  digest_objs = [{"imageDigest": d} for d in sorted(digests)]
+                  for i in range(0, len(digest_objs), 100):
+                      chunk = digest_objs[i:i + 100]
+                      del_res = subprocess.run(
+                          ["aws", "ecr", "batch-delete-image", "--repository-name", repo, "--image-ids", json.dumps(chunk), "--output", "json"],
+                          capture_output=True, text=True
+                      )
+                      if del_res.returncode != 0:
+                          raise SystemExit(f"Failed deleting images in {repo}: {del_res.stderr}")
+                      out = json.loads(del_res.stdout or "{}")
+                      print(f"Pass {attempt + 1}: deleted {len(out.get('imageIds', []))} image(s) from {repo}")
+          PY
+
+      - name: Terraform Destroy
+        working-directory: ${{ env.TF_DIR }}
+        run: terraform destroy -auto-approve -input=false -var="ecr_force_delete=true"
+
+      - name: Publish Destroy Summary
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          {
+            echo "### Prod Infrastructure Destroyed"
+            echo "- **Workspace:** \`prod\`"
+            echo "- **Region:** \`${{ env.AWS_REGION }}\`"
+            echo "- **Directory:** \`${{ env.TF_DIR }}\`"
+            echo "- **Note:** Remote S3 state bucket and OIDC bootstrap roles in \`terraform/bootstrap\` were preserved so you can re-deploy anytime with \`action: apply\`."
+          } >> "$GITHUB_STEP_SUMMARY"

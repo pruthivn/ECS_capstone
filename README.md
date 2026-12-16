@@ -150,6 +150,14 @@ npm start
 
 ## Cleanup (Avoid Ongoing AWS Charges)
 When finished evaluating the capstone, tear down resources to stop NAT Gateway, ALB, and Fargate billing:
+
+**Option 1 — GitHub Actions (`destroy` stage):**
+1. Open **Actions → Terraform IaC (Prod) → Run workflow**.
+2. Select **`destroy`** for `action` (keep branch `main`) and click **Run workflow**.
+3. The `destroy` job skips PR/apply checks, empties both ECR repositories automatically, selects the `prod` workspace, and runs `terraform destroy -auto-approve`.
+
+**Option 2 — Local Terraform CLI:**
 1. Delete pushed ECR images or set `ecr_force_delete = true` in `terraform/environments/prod/terraform.tfvars`.
 2. Run `terraform destroy` in `terraform/environments/prod` (inside the `prod` workspace).
-3. Run `terraform destroy` in `terraform/bootstrap` if you also want to remove the S3 state bucket and OIDC roles.
+
+*(Optional)* Run `terraform destroy` in `terraform/bootstrap` afterwards if you also want to remove the S3 state bucket and GitHub OIDC roles (keeping bootstrap allows you to re-deploy anytime via `action: apply`).
